@@ -3,7 +3,7 @@ from config.data_config import PROGRAM_STORE_FILE_PATH
 from stores.base_store import BaseStore
 
 
-class ProgramStore(BaseStore):
+class BinaryProgramStore(BaseStore):
     """Store for program data persisted as JSON."""
 
     def __init__(self):
