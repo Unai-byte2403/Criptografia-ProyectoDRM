@@ -18,8 +18,6 @@ on their roles
 # TODO: usuario debe poder descargar el programa y desencriptarlo con su clave AES
 # TODO: ver eliminar cuentas → eliminar programas asociados, eliminar sesiones, eliminar datos del usuario
 
-# TODO: Revisar. Actualmente una persona puede registrarse como cliente y desarrollador con el
-# mismo email, nombre completo y contraseña, ¿debería ser posible?
 
 import sys
 from getpass import getpass
