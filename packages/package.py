@@ -56,7 +56,7 @@ class Package:
             "encrypted_aes_key": self.encrypted_aes_key,
         }
 
-    def encrypt_binary(self, binary_path):
+    def _encrypt_binary(self, binary_path):
         try:
             binary_data = Path(binary_path).read_bytes()
         except OSError as error:
@@ -65,7 +65,7 @@ class Package:
         nonce, encrypted_data, key = encrypt_data_AES(binary_data)
         return nonce + encrypted_data, key
 
-    def encrypt_aes_key(self, aes_key_for_encryption, master_key):
+    def _encrypt_aes_key(self, aes_key_for_encryption, master_key):
         nonce, encrypted_data = encrypt_data_with_aes_key(
             aes_key_for_encryption, master_key
         )
@@ -118,8 +118,8 @@ class Package:
         metadata and hashes for the encrypted binary, encrypted AES key, and
         the supplied sender public key.
         """
-        encrypted_binary, aes_key_for_encryption = self.encrypt_binary(binary_path)
-        self.encrypt_aes_key(aes_key_for_encryption, master_key)
+        encrypted_binary, aes_key_for_encryption = self._encrypt_binary(binary_path)
+        self._encrypt_aes_key(aes_key_for_encryption, master_key)
 
         manifest, public_key_bytes = self._create_manifest(
             encrypted_binary, private_key, public_key

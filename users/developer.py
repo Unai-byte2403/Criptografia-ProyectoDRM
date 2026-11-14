@@ -17,7 +17,7 @@ class Developer(User):
 
     def add_program(self, name, binary_data):
         program = Package(name)
-        encrypted_binary, key = program.encrypt_binary(binary_data)
+        encrypted_binary, key = program._encrypt_binary(binary_data)
         program.encrypted_binary = encrypted_binary
         self.programs.append(program)
         return program, key
