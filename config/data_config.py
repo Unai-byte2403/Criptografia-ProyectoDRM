@@ -6,6 +6,7 @@ from typing import Tuple
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data" / "stores"
 KEYS_DIR = PROJECT_ROOT / "data" / "keys"
+PACKAGES_DIR = PROJECT_ROOT / "data" / "packages"
 
 CLIENT_STORE_FILE_PATH = DATA_DIR / "clients.json"
 DEVELOPER_STORE_FILE_PATH = DATA_DIR / "developers.json"
@@ -13,6 +14,7 @@ BINARY_PROGRAM_STORE_FILE_PATH = DATA_DIR / "binary_programs.json"
 
 CLIENT_KEYS_DIR = KEYS_DIR / "clients"
 DEVELOPER_KEYS_DIR = KEYS_DIR / "developers"
+MASTER_KEY_FILE_PATH = KEYS_DIR / "master.key"
 
 
 # HELPER FUNCTIONS: RESOLUCIÓN DINÁMICA DE RUTAS (.PEM)

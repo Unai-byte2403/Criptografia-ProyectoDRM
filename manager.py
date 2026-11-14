@@ -112,7 +112,7 @@ def _change_password(
     priv_path, _ = key_path_helper(updated_user["id"])
     reencrypt_private_key(priv_path, current_password, new_password)
 
-    updated_user["hash_password"] = hash_password(new_password)
+    updated_user["hash_password"] = hash_data(new_password)
     store.delete(matches[0])
     store.add(updated_user)
 

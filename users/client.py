@@ -1,7 +1,12 @@
+"""
+This module defines the Client class, which inherits from the User class. The Client class
+represents a client user with additional attributes and methods specific to clients
+"""
 
 from users.user import User
 
 class Client(User):
+    """ Class that represents a client user, inheriting from the User class """
     def __init__(self, username, mail, client_id):
         super().__init__(username, mail)
         self.client_id = client_id
