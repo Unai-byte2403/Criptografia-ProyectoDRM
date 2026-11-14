@@ -30,6 +30,6 @@ def get_developer_key_paths(user_id: str) -> Tuple[Path, Path]:
     """
     Dynamically returns the (private_key_path, public_key_path) tuple for a developer
     """
-    priv_path = DEVELOPER_KEYS_DIR / f"{user_id}_ed25519_private.pem"
-    pub_path = DEVELOPER_KEYS_DIR / f"{user_id}_ed25519_public.pem"
+    priv_path = DEVELOPER_KEYS_DIR / f"{user_id}_rsa_private.pem"
+    pub_path = DEVELOPER_KEYS_DIR / f"{user_id}_rsa_public.pem"
     return priv_path, pub_path

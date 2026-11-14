@@ -11,7 +11,7 @@ class BinaryProgramStore(BaseStore):
 
     def _validate_item(self, item: dict) -> None:
         """Validate that the item has the required fields."""
-        required_fields = ["id", "name", "encrypted_binary"]
+        required_fields = ["id", "name", "developper_id", "encrypted_package_path", "encrypted_aes_key"]
         for field in required_fields:
             if field not in item:
                 raise ValueError(f"Missing required field: {field}")

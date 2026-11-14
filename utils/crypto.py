@@ -1,6 +1,6 @@
 """
 This module contains cryptographic utilities for password hashing, key generation, and
-serialization of asymmetric keys (RSA and Ed25519) in PEM format. It provides functions 
+serialization of asymmetric keys (RSA) in PEM format. It provides functions
 for secure 
 """
 
@@ -10,8 +10,9 @@ from typing import Tuple
 
 from cryptography.exceptions import InvalidSignature, InvalidKey
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from config.data_config import get_client_key_paths, get_developer_key_paths
 
@@ -22,11 +23,12 @@ RSA_KEY_SIZE = 2048
 PBKDF2_ITERATIONS = 600_000
 SALT_SIZE_BYTES = 16
 DERIVED_KEY_SIZE_BYTES = 32
+NONCE_SIZE = 12  # Tamaño del nonce para AES-GCM (12 bytes es estándar y seguro)
 
 
 # 1. AUTENTICACIÓN Y HASHING DE CONTRASEÑAS (PBKDF2HMAC + SHA-256)
 
-def hash_password(password: str) -> str:
+def hash_data(data: str) -> str:
     """ Generate a secure hash using a 16-byte random salt and PBKDF2HMAC """
     salt = os.urandom(SALT_SIZE_BYTES)
     kdf = PBKDF2HMAC(
@@ -35,7 +37,7 @@ def hash_password(password: str) -> str:
         salt=salt,
         iterations=PBKDF2_ITERATIONS,
     )
-    derived_key = kdf.derive(password.encode("utf-8"))
+    derived_key = kdf.derive(data.encode("utf-8"))
     return f"{salt.hex()}${derived_key.hex()}"
 
 
@@ -60,12 +62,16 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 # 2. GESTIÓN DE CLAVES ASIMÉTRICAS Y SERIALIZACIÓN EN FORMATO .PEM
 
-def generate_and_save_rsa_keys(user_id: str, password: str) -> Tuple[Path, Path]:
+def generate_and_save_rsa_keys(
+    user_id: str,
+    password: str,
+    key_path_helper=get_client_key_paths,
+) -> Tuple[Path, Path]:
     """
     Generates an RSA-2048 key pair for clients and saves them to disk in PEM format
     The private key is encrypted using the PKCS#8 standard, protecting it with the user's password
     """
-    priv_path, pub_path = get_client_key_paths(user_id)
+    priv_path, pub_path = key_path_helper(user_id)
     priv_path.parent.mkdir(parents=True, exist_ok=True)
 
     private_key = rsa.generate_private_key(
@@ -90,31 +96,11 @@ def generate_and_save_rsa_keys(user_id: str, password: str) -> Tuple[Path, Path]
     return priv_path, pub_path
 
 
-def generate_and_save_ed25519_keys(user_id: str, password: str) -> Tuple[Path, Path]:
-    """
-    Generates a pair of Ed25519 keys for developers and saves them to disk in PEM format
-    The private key is encrypted using the PKCS#8 standard, protecting it with the user's password
-    """
-    priv_path, pub_path = get_developer_key_paths(user_id)
-    priv_path.parent.mkdir(parents=True, exist_ok=True)
-
-    private_key = ed25519.Ed25519PrivateKey.generate()
-
-    pem_private = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.BestAvailableEncryption(password.encode("utf-8")),
-    )
-
-    public_key = private_key.public_key()
-    pem_public = public_key.public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
-
-    priv_path.write_bytes(pem_private)
-    pub_path.write_bytes(pem_public)
-    return priv_path, pub_path
+def generate_and_save_developer_rsa_keys(
+    user_id: str, password: str
+) -> Tuple[Path, Path]:
+    """Generate and save an RSA key pair for a developer."""
+    return generate_and_save_rsa_keys(user_id, password, get_developer_key_paths)
 
 
 def reencrypt_private_key(priv_path: Path, old_password: str, new_password: str) -> None:
@@ -143,3 +129,63 @@ def load_public_key(pub_path: Path):
     """ Load a public key from a PEM file on disk """
     pem_data = pub_path.read_bytes()
     return serialization.load_pem_public_key(pem_data)
+
+def encrypt_data_AES(data: bytes) -> Tuple[bytes, bytes, bytes]:
+    """Encrypt binary data using AES-GCM and return the nonce, encrypted data, and key."""
+    key = AESGCM.generate_key(bit_length=256)
+    nonce = os.urandom(NONCE_SIZE)
+    encrypted_data = AESGCM(key).encrypt(nonce, data, None)
+
+    return nonce, encrypted_data, key
+
+def decrypt_data_AES(encrypted_data, key) -> bytes:
+    """Decrypt binary data using AES-GCM and return the original data."""
+    # Usamos NONCE_SIZE de 12 bytes para AES-GCM, que es el tamaño estándar y seguro.
+    nonce = encrypted_data[:NONCE_SIZE]
+    ciphertext = encrypted_data[NONCE_SIZE:]
+    data = AESGCM(key).decrypt(nonce, ciphertext, None)
+
+    return data
+
+def create_aes_key() -> bytes:
+    """Generate a new AES-256 key."""
+    return AESGCM.generate_key(bit_length=256)
+
+def encrypt_data_with_aes_key(data: bytes, aes_key: bytes) -> Tuple[bytes, bytes]:
+    """Encrypt data using a provided AES key and return the nonce and encrypted data."""
+    nonce = os.urandom(NONCE_SIZE)
+    encrypted_data = AESGCM(aes_key).encrypt(nonce, data, None)
+    return nonce, encrypted_data
+
+def sign_data(private_key, data: bytes) -> bytes:
+    """Sign data using an RSA private key."""
+    if isinstance(private_key, rsa.RSAPrivateKey):
+        return private_key.sign(
+            data,
+            padding.PSS(
+                mgf=padding.MGF1(hashes.SHA256()),
+                salt_length=padding.PSS.MAX_LENGTH
+            ),
+            algorithm=hashes.SHA256()
+        )
+    else:
+        raise ValueError("Unsupported private key type for signing.")
+
+def verify_signature(public_key, signature: bytes, data: bytes) -> bool:
+    """Verify a signature using an RSA public key."""
+    try:
+        if isinstance(public_key, rsa.RSAPublicKey):
+            public_key.verify(
+                signature,
+                data,
+                padding.PSS(
+                    mgf=padding.MGF1(hashes.SHA256()),
+                    salt_length=padding.PSS.MAX_LENGTH
+                ),
+                algorithm=hashes.SHA256()
+            )
+        else:
+            raise ValueError("Unsupported public key type for verification.")
+        return True
+    except InvalidSignature:
+        return False

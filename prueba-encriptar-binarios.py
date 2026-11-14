@@ -43,6 +43,7 @@ def decrypt_binary(encrypted_path: BinaryPath, key: bytes) -> Path:
     if len(encrypted_data) < NONCE_SIZE + 16:
         raise ValueError("El archivo cifrado no contiene un nonce y un tag válidos")
 
+   
     nonce = encrypted_data[:NONCE_SIZE]
     ciphertext = encrypted_data[NONCE_SIZE:]
     data = AESGCM(key).decrypt(nonce, ciphertext, None)

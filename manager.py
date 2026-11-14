@@ -13,9 +13,9 @@ from config.data_config import get_client_key_paths, get_developer_key_paths
 from stores.client_store import ClientStore
 from stores.developer_store import DeveloperStore
 from utils.crypto import (
-    generate_and_save_ed25519_keys,
+    generate_and_save_developer_rsa_keys,
     generate_and_save_rsa_keys,
-    hash_password,
+    hash_data,
     reencrypt_private_key,
     verify_password,
 )
@@ -51,7 +51,7 @@ def _register(
         "id": user_id,
         "name": name,
         "email": email,
-        "hash_password": hash_password(password),
+        "hash_password": hash_data(password),
     }
 
     # TODO: Si es desarrollador, añadir el flag de verificación
@@ -187,7 +187,7 @@ class DeveloperManager:
             name,
             email,
             password,
-            generate_and_save_ed25519_keys,
+            generate_and_save_developer_rsa_keys,
         )
 
     @classmethod

@@ -100,7 +100,7 @@ def handle_developer_session(session: DeveloperManager):
             print(f"Email:  {session.user['email']}")
 
         elif option == "2":
-            # Invoke the .vlt packager and Ed25519 signer here
+            # Invoke the .vlt packager and RSA signer here
             print("\n[INFO] La publicación de programas se implementará en el siguiente módulo.")
 
         elif option == "3":
@@ -199,7 +199,7 @@ def menu_developer():
             password = get_password("Contraseña: ")
             try:
                 session = DeveloperManager.register(name, email, password)
-                print("\nRegistro completado. Par de claves Ed25519 generado")
+                print("\nRegistro completado. Par de claves RSA generado")
                 handle_developer_session(session)
             except ValueError as e:
                 print(f"\nError en el registro: {e}")
