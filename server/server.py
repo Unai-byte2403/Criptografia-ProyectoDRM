@@ -4,10 +4,15 @@ It manages the server's master symmetric key, coordinates user sessions via mana
 and orchestrates binary package creation, storage, personalization, and verification
 """
 
+import hmac
+import io
 import os
+import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from uuid import uuid4
+
+from cryptography.exceptions import InvalidSignature
 
 from config.data_config import (
     MASTER_KEY_FILE_PATH,
@@ -17,7 +22,7 @@ from config.data_config import (
     get_developer_key_paths,
 )
 from manager import ClientManager, DeveloperManager
-from packages.package import Package
+from packages.package import AES_KEY_NAME, Package
 from stores.binary_program_store import BinaryProgramStore
 from stores.client_store import ClientStore
 from stores.developer_store import DeveloperStore
@@ -49,6 +54,12 @@ class Server:
         self._master_key: bytes = self._load_or_create_master_key()
         PACKAGES_DIR.mkdir(parents=True, exist_ok=True)
         self._initialized = True
+
+    @classmethod
+    def reset_instance(cls) -> None:
+        """Reset the Singleton instance state (intended for test isolation)."""
+        cls._instance = None
+        cls._initialized = False
 
     @property
     def client_store(self) -> ClientStore:
@@ -234,13 +245,31 @@ class Server:
                 f"No se encontró el paquete cifrado en el servidor: {base_pkg_path}"
             )
 
-        # 1. El servidor desenvuelve temporalmente en RAM la clave AES usando su master_key
+        # 1. Verificar firma e integridad del paquete base en disco y consistencia con el catálogo
         base_package_bytes = base_pkg_path.read_bytes()
+        _, dev_pub_path = get_developer_key_paths(package.developer_id)
+        trusted_dev_public_key = load_public_key(dev_pub_path)
+
+        if not Package.verify_package(
+            base_package_bytes, trusted_public_key=trusted_dev_public_key
+        ):
+            raise InvalidSignature(
+                "El paquete base almacenado en el servidor ha sido alterado."
+            )
+
+        with zipfile.ZipFile(io.BytesIO(base_package_bytes), "r") as archive:
+            stored_zip_aes_key = archive.read(AES_KEY_NAME)
+        if not hmac.compare_digest(stored_zip_aes_key, package.encrypted_aes_key):
+            raise ValueError(
+                "La clave envuelta del paquete en disco no coincide con el registro del catálogo."
+            )
+
+        # 2. El servidor desenvuelve temporalmente en RAM la clave AES usando su master_key
         ephemeral_aes_key = decrypt_data_AES(
             package.encrypted_aes_key, self._master_key
         )
 
-        # 2. Personaliza el paquete .vlt encapsulando la clave AES con la pública RSA del cliente
+        # 3. Personaliza el paquete .vlt encapsulando la clave AES con la pública RSA del cliente
         client_id = str(client_session.user["id"])
         client_priv_path, client_pub_path = get_client_key_paths(client_id)
         client_public_key = load_public_key(client_pub_path)
@@ -251,19 +280,16 @@ class Server:
             client_public_key=client_public_key,
         )
 
-        # 3. Verificación y descifrado en el lado del cliente usando su privada RSA y la
+        # 4. Verificación y descifrado en el lado del cliente usando su privada RSA y la
         # pública del autor
         client_private_key = load_private_key(client_priv_path, client_password)
-        _, dev_pub_path = get_developer_key_paths(package.developer_id)
-        trusted_dev_public_key = load_public_key(dev_pub_path)
-
         plaintext_binary, metadata = Package.extract_and_decrypt_program(
             package_bytes=personalized_vlt_bytes,
             client_private_key=client_private_key,
             trusted_public_key=trusted_dev_public_key,
         )
 
-        # 4. Guardar tanto el paquete .vlt recibido como el binario ya verificado y descifrado
+        # 5. Guardar tanto el paquete .vlt recibido como el binario ya verificado y descifrado
         target_dir = Path(output_dir) if output_dir else DEFAULT_DOWNLOADS_DIR
         target_dir.mkdir(parents=True, exist_ok=True)
 

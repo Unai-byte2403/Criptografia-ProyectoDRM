@@ -4,6 +4,19 @@ It delegates authentication, master key initialization, package creation, and cr
 verification to the central Server singleton
 """
 
+# TODOs:
+# TODO: ver la verificacion de desarrollador → firma digital
+    # TODO: comprobar que funcione todas las funciones de la clase package
+    # TODO: instanciar packages por cada dev y ejecutar todas las funciones necesarias
+    # TODO: crear clase servidor que gestione archivos del server y tal
+    # TODO: ver cómo el server va a ejecutar create package → el dev prepara los datos de input y el server ejecuta la función de empaquetado y firma
+    # TODO: ver cómo guardar clave maestra (podemos mirar ENV, pero va a ser mas facil un archivo y justificar en memoria)
+
+
+# TODO: usuario debe poder ver los programas subidos y que devs asociados a ellos
+# TODO: usuario debe poder descargar el programa y desencriptarlo con su clave AES
+# TODO: ver eliminar cuentas → eliminar programas asociados, eliminar sesiones, eliminar datos del usuario
+
 import sys
 from getpass import getpass
 
