@@ -35,7 +35,7 @@ class TestDRMLifecycle(IsolatedDRMTestCase):
             dev_creds["email"], dev_creds["password"]
         )
         self.assertEqual(reauthenticated.user["id"], original_dev_id)
-        self.assertTrue(reauthenticated.user["verified"])
+        self.assertNotIn("verified", reauthenticated.user)
 
     def test_password_change_updates_store_and_reencrypts_pem(self) -> None:
         """ Test password rotation re-encrypts the private PEM key on disk """
@@ -80,11 +80,11 @@ class TestDRMLifecycle(IsolatedDRMTestCase):
         self.assertEqual(len(dev_programs), 1)
         self.assertEqual(dev_programs[0]["id"], record["id"])
 
-        # Catalog displays verified developer metadata
+        # Catalog displays developer metadata
         catalog = self.server.list_catalog()
         self.assertEqual(len(catalog), 1)
         self.assertEqual(catalog[0]["developer_name"], dev_creds["name"])
-        self.assertTrue(catalog[0]["developer_verified"])
+        self.assertNotIn("developer_verified", catalog[0])
 
         # Asynchronous downloads by two independent clients
         for client_session, client_creds in ((client_a, creds_a), (client_b, creds_b)):
@@ -106,6 +106,10 @@ class TestDRMLifecycle(IsolatedDRMTestCase):
             self.assertEqual(metadata["developer_id"], dev_session.user["id"])
 
     def test_local_developer_and_client_classes_own_private_key_operations(self) -> None:
+        """
+        Test that local Developer and Client classes can perform cryptographic operations
+        with their own private keys
+        """
         dev_session, dev_creds = self.provision_developer()
         client_session, client_creds = self.provision_client()
         developer = Developer.from_session(dev_session)

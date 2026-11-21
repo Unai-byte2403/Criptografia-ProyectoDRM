@@ -59,10 +59,6 @@ def _register(
         "public_key_id": public_key_id,
     }
 
-    # TODO: Si es desarrollador, añadir el flag de verificación
-    if store_type == DeveloperStore:
-        user["verified"] = True     # Marca de desarrollador confiable/verificado
-
     store.add(user)
     return manager_type(_public_user(user), token_urlsafe(32))
 

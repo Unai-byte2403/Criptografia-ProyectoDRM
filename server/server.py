@@ -208,7 +208,6 @@ class Server:
                     "name": prog["name"],
                     "developer_id": prog["developer_id"],
                     "developer_name": dev_info.get("name", "Desarrollador desconocido"),
-                    "developer_verified": bool(dev_info.get("verified", False)),
                 }
             )
         return catalog

@@ -19,7 +19,7 @@ class DeveloperStore(BaseStore):
     def _validate_item(item: Dict[str, Any]) -> None:
         """ Validate that the item is a dictionary with all required developer field """
         BaseStore._validate_item(item)
-        required_fields = ["id", "name", "email", "hash_password", "verified"]
+        required_fields = ["id", "name", "email", "hash_password"]
         for field in required_fields:
             if field not in item:
                 raise ValueError(f"Missing required field: {field}")

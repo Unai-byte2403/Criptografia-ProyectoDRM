@@ -1,4 +1,4 @@
-"""Developer-side publishing and private signing operations."""
+""" Developer-side publishing and private signing operations """
 
 from pathlib import Path
 from typing import Optional
@@ -11,7 +11,7 @@ from utils.crypto import load_private_key, load_public_key
 
 
 class Developer(User):
-    """Local developer application state and private signing operations."""
+    """ Local developer application state and private signing operations """
 
     def __init__(self, username: str, mail: str, developer_id: str):
         super().__init__(username, mail)
@@ -20,6 +20,7 @@ class Developer(User):
 
     @classmethod
     def from_session(cls, session) -> "Developer":
+        """  Create a Developer instance from a logged-in session """
         if not session.is_logged_in() or session.user is None:
             raise ValueError("Debe iniciar sesión como desarrollador.")
         return cls(
@@ -44,7 +45,7 @@ class Developer(User):
         private_key_password: str,
         output_package_path: Optional[str | Path] = None,
     ) -> dict:
-        """Unlock the signing key locally, then publish the signed package."""
+        """ Unlock the signing key locally, then publish the signed package """
         source_file = Path(binary_path)
         if not source_file.exists() or not source_file.is_file():
             raise FileNotFoundError(f"No se encontró el fichero especificado: {binary_path}")

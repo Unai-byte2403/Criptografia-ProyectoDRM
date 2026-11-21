@@ -5,17 +5,8 @@ verification to the central Server singleton
 """
 
 # TODOs:
-# TODO: ver la verificacion de desarrollador → firma digital
-    # TODO: comprobar que funcione todas las funciones de la clase package
-    # TODO: instanciar packages por cada dev y ejecutar todas las funciones necesarias
-    # TODO: crear clase servidor que gestione archivos del server y tal
-    # TODO: ver cómo el server va a ejecutar create package → el dev prepara los datos de input y el server ejecuta la función de empaquetado y firma
-    # TODO: ver cómo guardar clave maestra (podemos mirar ENV, pero va a ser mas facil un archivo y justificar en memoria)
-
-
-# TODO: usuario debe poder ver los programas subidos y que devs asociados a ellos
-# TODO: usuario debe poder descargar el programa y desencriptarlo con su clave AES
-# TODO: ver eliminar cuentas → eliminar programas asociados, eliminar sesiones, eliminar datos del usuario
+    # TODO: ver eliminar cuentas → eliminar programas asociados, eliminar sesiones,
+    # eliminar datos del usuario
 
 import sys
 from getpass import getpass
@@ -70,9 +61,8 @@ def handle_client_session(session: ClientManager, server: Server) -> None:
 
             print("\n--- CATÁLOGO DE PROGRAMAS DISPONIBLES ---")
             for idx, item in enumerate(catalog, start=1):
-                badge = "[VERIFICADO]" if item["developer_verified"] else "[NO VERIFICADO]"
                 print(
-                    f"{idx}. {item['name']} | Autor: {item['developer_name']} {badge} "
+                    f"{idx}. {item['name']} | Autor: {item['developer_name']} "
                     f"(ID: {item['id'][:8]}...)"
                 )
 
@@ -161,12 +151,10 @@ def handle_developer_session(session: DeveloperManager, server: Server) -> None:
         option = input("\nSeleccione una opción: ").strip()
 
         if option == "1":
-            verified_str = "Sí" if session.user.get("verified") else "No"
             print("\n--- MI PERFIL ---")
-            print(f"ID:         {session.user['id']}")
-            print(f"Nombre:     {session.user['name']}")
-            print(f"Email:      {session.user['email']}")
-            print(f"Verificado: {verified_str}")
+            print(f"ID:     {session.user['id']}")
+            print(f"Nombre: {session.user['name']}")
+            print(f"Email:  {session.user['email']}")
 
         elif option == "2":
             raw_path = input("Ruta del archivo a publicar: ").strip().strip('"').strip("'")

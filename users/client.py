@@ -1,4 +1,4 @@
-"""Client-side receiving and local decryption operations."""
+""" Client-side receiving and local decryption operations """
 
 from pathlib import Path
 from typing import Optional
@@ -10,7 +10,7 @@ from utils.crypto import load_private_key, load_public_key
 
 
 class Client(User):
-    """Local client application state and private-key operations."""
+    """ Local client application state and private-key operations """
 
     def __init__(self, username: str, mail: str, client_id: str):
         super().__init__(username, mail)
@@ -18,6 +18,7 @@ class Client(User):
 
     @classmethod
     def from_session(cls, session) -> "Client":
+        """  Create a Client instance from a logged-in session """
         if not session.is_logged_in() or session.user is None:
             raise ValueError("Debe iniciar sesión como cliente.")
         return cls(
@@ -35,7 +36,7 @@ class Client(User):
         return data
 
     def get_public_key(self):
-        """Load this client's own public key locally."""
+        """ Load this client's own public key locally """
         _, public_key_path = get_client_key_paths(self.client_id)
         return load_public_key(public_key_path)
 
@@ -46,7 +47,7 @@ class Client(User):
         output_dir: Optional[str | Path] = None,
         suggested_name: str = "download.bin",
     ) -> tuple[Path, Path, dict]:
-        """Verify and decrypt a personalized package on the client side."""
+        """ Verify and decrypt a personalized package on the client side """
         private_key_path, _ = get_client_key_paths(self.client_id)
         private_key = load_private_key(private_key_path, private_key_password)
         plaintext, metadata = Package.extract_and_decrypt_program(
