@@ -16,6 +16,8 @@ from utils.crypto import (
     generate_and_save_developer_rsa_keys,
     generate_and_save_rsa_keys,
     hash_data,
+    load_public_key,
+    public_key_fingerprint,
     reencrypt_private_key,
     verify_password,
 )
@@ -45,13 +47,16 @@ def _register(
     user_id = str(uuid4())
 
     # Generate asymmetric keys on disk (.pem), protecting the private key with a password
-    key_gen_func(user_id, password)
+    _, pub_path = key_gen_func(user_id, password)
+    public_key = load_public_key(pub_path)
+    public_key_id = public_key_fingerprint(public_key)
 
     user = {
         "id": user_id,
         "name": name,
         "email": email,
         "hash_password": hash_data(password),
+        "public_key_id": public_key_id,
     }
 
     # TODO: Si es desarrollador, añadir el flag de verificación

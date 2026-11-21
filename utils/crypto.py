@@ -4,6 +4,7 @@ serialization of asymmetric keys (RSA) in PEM format, AEAD encryption (AES-256-G
 RSA-OAEP key encapsulation, and RSA-PSS digital signatures.
 """
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Tuple
@@ -99,6 +100,25 @@ def generate_and_save_developer_rsa_keys(
     return generate_and_save_rsa_keys(user_id, password, get_developer_key_paths)
 
 
+def generate_and_save_server_keys(private_path: Path, public_path: Path) -> Tuple[Path, Path]:
+    """Generate an unencrypted server RSA-2048 wrapping key pair."""
+    private_path.parent.mkdir(parents=True, exist_ok=True)
+    private_key = rsa.generate_private_key(
+        public_exponent=RSA_PUBLIC_EXPONENT,
+        key_size=RSA_KEY_SIZE,
+    )
+    private_path.write_bytes(private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ))
+    public_path.write_bytes(private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ))
+    return private_path, public_path
+
+
 def reencrypt_private_key(priv_path: Path, old_password: str, new_password: str) -> None:
     """Decrypt the .pem private key using the old password and re-encrypt it with the new one."""
     pem_data = priv_path.read_bytes()
@@ -127,6 +147,15 @@ def load_public_key(pub_path: Path):
     return serialization.load_pem_public_key(pem_data)
 
 
+def public_key_fingerprint(public_key) -> str:
+    """Return a SHA-256 fingerprint for a public RSA key."""
+    der = public_key.public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return hashlib.sha256(der).hexdigest()
+
+
 # 3. CIFRADO SIMÉTRICO AUTENTICADO (AES-256-GCM)
 
 def create_aes_key() -> bytes:
@@ -147,13 +176,6 @@ def decrypt_data_AES(encrypted_data: bytes, key: bytes) -> bytes:
     nonce = encrypted_data[:NONCE_SIZE]
     ciphertext = encrypted_data[NONCE_SIZE:]
     return AESGCM(key).decrypt(nonce, ciphertext, None)
-
-
-def encrypt_data_with_aes_key(data: bytes, aes_key: bytes) -> Tuple[bytes, bytes]:
-    """Encrypt data using a provided AES key and return (nonce, encrypted_data)."""
-    nonce = os.urandom(NONCE_SIZE)
-    encrypted_data = AESGCM(aes_key).encrypt(nonce, data, None)
-    return nonce, encrypted_data
 
 
 # 4. ENCAPSULADO ASIMÉTRICO (RSA-OAEP) Y FIRMA DIGITAL (RSA-PSS)

@@ -14,7 +14,7 @@ BINARY_PROGRAM_STORE_FILE_PATH = DATA_DIR / "binary_programs.json"
 
 CLIENT_KEYS_DIR = KEYS_DIR / "clients"
 DEVELOPER_KEYS_DIR = KEYS_DIR / "developers"
-MASTER_KEY_FILE_PATH = KEYS_DIR / "master.key"
+SERVER_KEYS_DIR = KEYS_DIR / "server"
 
 
 # HELPER FUNCTIONS: RESOLUCIÓN DINÁMICA DE RUTAS (.PEM)
@@ -35,3 +35,10 @@ def get_developer_key_paths(user_id: str) -> Tuple[Path, Path]:
     priv_path = DEVELOPER_KEYS_DIR / f"{user_id}_rsa_private.pem"
     pub_path = DEVELOPER_KEYS_DIR / f"{user_id}_rsa_public.pem"
     return priv_path, pub_path
+
+def get_server_key_paths() -> Tuple[Path, Path]:
+    """Return paths for the server RSA wrapping key pair."""
+    return (
+        SERVER_KEYS_DIR / "rsa_private.pem",
+        SERVER_KEYS_DIR / "rsa_public.pem",
+    )

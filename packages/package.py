@@ -20,7 +20,6 @@ from utils.crypto import (
     decrypt_data_AES,
     decrypt_key_rsa,
     encrypt_data_AES,
-    encrypt_data_with_aes_key,
     encrypt_key_rsa,
     sign_data,
     verify_signature,
@@ -101,13 +100,20 @@ class Package:
         nonce, encrypted_data, key = encrypt_data_AES(binary_data)
         return nonce + encrypted_data, key
 
-    def _encrypt_aes_key(self, aes_key_for_encryption: bytes, master_key: bytes) -> None:
-        nonce, encrypted_data = encrypt_data_with_aes_key(
-            aes_key_for_encryption, master_key
+    def _encrypt_aes_key_for_server(
+        self, aes_key_for_encryption: bytes, server_public_key
+    ) -> None:
+        self.encrypted_aes_key = encrypt_key_rsa(
+            server_public_key, aes_key_for_encryption
         )
-        self.encrypted_aes_key = nonce + encrypted_data
 
-    def _create_manifest(self, encrypted_binary: bytes, private_key, public_key):
+    def _create_manifest(
+        self,
+        encrypted_binary: bytes,
+        private_key,
+        public_key,
+        server_public_key,
+    ):
         public_key_bytes = public_key.public_bytes(
             serialization.Encoding.PEM,
             serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -123,12 +129,18 @@ class Package:
         if public_key_der != signing_key_der:
             raise ValueError("The public key does not match the signing private key.")
 
-        # El manifiesto firmado cubre los artefactos inmutables del desarrollador;
-        # encrypted-aes-key.bin se personaliza por cliente mediante RSA-OAEP en la descarga.
+        if not isinstance(self.encrypted_aes_key, bytes):
+            raise ValueError("The server-wrapped AES key is missing.")
+
         files = {
             PROGRAM_NAME: _sha256(encrypted_binary),
+            AES_KEY_NAME: _sha256(self.encrypted_aes_key),
             PUBLIC_KEY_NAME: _sha256(public_key_bytes),
         }
+        server_public_key_der = server_public_key.public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
         return {
             "format": "drm-package-1",
             "metadata": {
@@ -139,6 +151,7 @@ class Package:
             "encryption": {
                 "program": "AES-256-GCM",
                 "aes_key_wrap": "RSA-OAEP-SHA256",
+                "server_key_id": _sha256(server_public_key_der),
             },
             "signature": {
                 "algorithm": "RSA-PSS-SHA256",
@@ -148,18 +161,24 @@ class Package:
             "files": files,
         }, public_key_bytes
 
-    def prepare_package(
-        self, binary_path, master_key: bytes, private_key, public_key
+    def prepare_base_package(
+        self,
+        binary_path,
+        server_public_key,
+        private_key,
+        public_key,
     ) -> Tuple[bytes, bytes]:
-        """
-        Create a signed base ZIP package on the server and return (package_bytes,
-        signature)
-        """
+        """Create a developer-signed base ZIP package."""
         encrypted_binary, aes_key_for_encryption = self._encrypt_binary(binary_path)
-        self._encrypt_aes_key(aes_key_for_encryption, master_key)
+        self._encrypt_aes_key_for_server(
+            aes_key_for_encryption, server_public_key
+        )
 
         manifest, public_key_bytes = self._create_manifest(
-            encrypted_binary, private_key, public_key
+            encrypted_binary,
+            private_key,
+            public_key,
+            server_public_key,
         )
         manifest_bytes = _canonical_json(manifest)
         signature = sign_data(private_key, manifest_bytes)
@@ -209,8 +228,12 @@ class Package:
         return out_stream.getvalue()
 
     @staticmethod
-    def verify_package(package_bytes: bytes, trusted_public_key=None) -> bool:
-        """ Verify the manifest signature and all SHA-256 hashes in a package """
+    def verify_package(
+        package_bytes: bytes,
+        trusted_public_key=None,
+        personalized: bool = False,
+    ) -> bool:
+        """Verify signature and immutable hashes in base or personalized packages."""
         with zipfile.ZipFile(io.BytesIO(package_bytes), "r") as archive:
             required = {
                 PROGRAM_NAME,
@@ -228,6 +251,8 @@ class Package:
                 return False
 
             for filename, expected_hash in manifest.get("files", {}).items():
+                if personalized and filename == AES_KEY_NAME:
+                    continue
                 if _sha256(archive.read(filename)) != expected_hash:
                     return False
 
@@ -247,6 +272,17 @@ class Package:
             )
             return hmac.compare_digest(expected_key_id, _sha256(actual_key_der))
 
+    @staticmethod
+    def verify_personalized_package(
+        package_bytes: bytes, trusted_public_key=None
+    ) -> bool:
+        """Verify a developer-signed package after client key replacement."""
+        return Package.verify_package(
+            package_bytes,
+            trusted_public_key=trusted_public_key,
+            personalized=True,
+        )
+
     @classmethod
     def extract_and_decrypt_program(
         cls,
@@ -258,7 +294,9 @@ class Package:
         Verify authenticity/integrity, unwrap AES key with client's RSA private key, and
         decrypt binary
         """
-        if not cls.verify_package(package_bytes, trusted_public_key=trusted_public_key):
+        if not cls.verify_personalized_package(
+            package_bytes, trusted_public_key=trusted_public_key
+        ):
             raise InvalidSignature("La firma digital o integridad del paquete no es válida.")
 
         with zipfile.ZipFile(io.BytesIO(package_bytes), "r") as archive:

@@ -24,6 +24,8 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 
 from manager import ClientManager, DeveloperManager
 from server.server import Server
+from users.client import Client
+from users.developer import Developer
 
 
 def get_password(prompt: str = "Contraseña: ") -> str:
@@ -42,6 +44,7 @@ def get_password(prompt: str = "Contraseña: ") -> str:
 
 def handle_client_session(session: ClientManager, server: Server) -> None:
     """Main menu for authenticated clients."""
+    local_client = Client.from_session(session)
     while session.is_logged_in():
         print("\n========================================")
         print(f"   PANEL CLIENTE | {session.user['name']}")
@@ -92,11 +95,16 @@ def handle_client_session(session: ClientManager, server: Server) -> None:
             ).strip().strip('"').strip("'")
 
             try:
-                vlt_path, binary_path, _ = server.download_and_verify_program(
+                personalized_vlt, record = server.prepare_client_package(
                     client_session=session,
                     program_id=str(selected["id"]),
-                    client_password=client_pw,
+                    client_public_key=local_client.get_public_key(),
+                )
+                vlt_path, binary_path, _ = local_client.receive_package(
+                    personalized_vlt_bytes=personalized_vlt,
+                    private_key_password=client_pw,
                     output_dir=custom_dir or None,
+                    suggested_name=str(record["name"]),
                 )
                 print("\n[OK] Descarga y verificación criptográfica completadas:")
                 print("  - Firma digital del desarrollador (RSA-PSS): VÁLIDA")
@@ -139,6 +147,7 @@ def handle_client_session(session: ClientManager, server: Server) -> None:
 
 def handle_developer_session(session: DeveloperManager, server: Server) -> None:
     """ Main menu for authenticated developers """
+    local_developer = Developer.from_session(session)
     while session.is_logged_in():
         print("\n========================================")
         print(f" PANEL DESARROLLADOR | {session.user['name']}")
@@ -169,11 +178,11 @@ def handle_developer_session(session: DeveloperManager, server: Server) -> None:
             )
 
             try:
-                record = server.publish_program(
-                    dev_session=session,
+                record = local_developer.prepare_package(
+                    server=server,
                     program_name=prog_name,
                     binary_path=raw_path,
-                    developer_password=dev_pw,
+                    private_key_password=dev_pw,
                 )
                 print("\n[OK] Programa cifrado, firmado y publicado en el catálogo:")
                 print(f"  - ID Programa: {record['id']}")

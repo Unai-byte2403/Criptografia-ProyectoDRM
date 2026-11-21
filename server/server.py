@@ -5,36 +5,31 @@ and orchestrates binary package creation, storage, personalization, and verifica
 """
 
 import hmac
+import hashlib
 import io
-import os
+import json
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-from uuid import uuid4
 
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
 
 from config.data_config import (
-    MASTER_KEY_FILE_PATH,
     PACKAGES_DIR,
-    PROJECT_ROOT,
-    get_client_key_paths,
-    get_developer_key_paths,
+    get_server_key_paths,
 )
 from manager import ClientManager, DeveloperManager
-from packages.package import AES_KEY_NAME, Package
+from packages.package import AES_KEY_NAME, PUBLIC_KEY_NAME, Package
 from stores.binary_program_store import BinaryProgramStore
 from stores.client_store import ClientStore
 from stores.developer_store import DeveloperStore
 from utils.crypto import (
-    create_aes_key,
-    decrypt_data_AES,
-    load_private_key,
+    decrypt_key_rsa,
+    generate_and_save_server_keys,
     load_public_key,
+    public_key_fingerprint,
 )
-
-DEFAULT_DOWNLOADS_DIR = PROJECT_ROOT / "downloads"
-
 
 class Server:
     """ Singleton server coordinating authentication, master key, and DRM packages """
@@ -51,8 +46,18 @@ class Server:
         if self._initialized:
             return
 
-        self._master_key: bytes = self._load_or_create_master_key()
         PACKAGES_DIR.mkdir(parents=True, exist_ok=True)
+        self._server_private_key_path, self._server_public_key_path = (
+            get_server_key_paths()
+        )
+        if not (
+            self._server_private_key_path.exists()
+            and self._server_public_key_path.exists()
+        ):
+            generate_and_save_server_keys(
+                self._server_private_key_path,
+                self._server_public_key_path,
+            )
         self._initialized = True
 
     @classmethod
@@ -76,29 +81,6 @@ class Server:
         """ Return a fresh BinaryProgramStore instance synchronized with disk """
         return BinaryProgramStore()
 
-    @staticmethod
-    def _load_or_create_master_key() -> bytes:
-        """
-        Load the 256-bit master key from disk or generate it with restrictive permissions
-        """
-        MASTER_KEY_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-        if MASTER_KEY_FILE_PATH.exists():
-            key = MASTER_KEY_FILE_PATH.read_bytes()
-            if len(key) != 32:
-                raise ValueError(
-                    "La clave maestra almacenada tiene una longitud inválida (se esperan 32 bytes)."
-                )
-            return key
-
-        master_key = create_aes_key()
-        MASTER_KEY_FILE_PATH.write_bytes(master_key)
-        try:
-            os.chmod(MASTER_KEY_FILE_PATH, 0o600)
-        except OSError:
-            # En sistemas Windows os.chmod tiene soporte limitado sobre permisos POSIX
-            pass
-        return master_key
 
     # 1. GESTIÓN DE USUARIOS Y SESIONES (Intermediario con manager.py)
 
@@ -130,50 +112,64 @@ class Server:
 
     # 2. OPERACIONES DEL DESARROLLADOR (Publicación y consulta propia)
 
-    def publish_program(
+    def get_server_public_key(self):
+        """Return this server's public RSA wrapping key."""
+        return load_public_key(self._server_public_key_path)
+
+    def publish_base_package(
         self,
-        dev_session: DeveloperManager,
-        program_name: str,
-        binary_path: str | Path,
-        developer_password: str,
+        developer_id: str,
+        package_bytes: bytes,
     ) -> Dict[str, object]:
-        """ Sign, encrypt, and store a new program package uploaded by a developer """
-        if not dev_session.is_logged_in() or dev_session.user is None:
-            raise ValueError("Debe iniciar sesión como desarrollador para publicar programas.")
+        """Verify and store a developer-signed base package."""
+        with zipfile.ZipFile(io.BytesIO(package_bytes), "r") as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            bundled_developer_key = serialization.load_pem_public_key(
+                archive.read(PUBLIC_KEY_NAME)
+            )
 
-        source_file = Path(binary_path)
-        if not source_file.exists() or not source_file.is_file():
-            raise FileNotFoundError(f"No se encontró el fichero especificado: {binary_path}")
+        developer_public_key = bundled_developer_key
+        if not Package.verify_package(
+            package_bytes, trusted_public_key=developer_public_key
+        ):
+            raise InvalidSignature(
+                "El paquete base no tiene una firma válida del desarrollador."
+            )
 
-        clean_name = program_name.strip() or source_file.name
-        if source_file.suffix and not Path(clean_name).suffix:
-            clean_name = f"{clean_name}{source_file.suffix}"
+        server_public_key = load_public_key(self._server_public_key_path)
+        server_public_key_der = server_public_key.public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
 
-        developer_id = str(dev_session.user["id"])
+        developer_record = self.developer_store.search(
+            lambda item: item.get("id") == developer_id
+        )
+        if not developer_record:
+            raise ValueError("El desarrollador no existe.")
+        developer_public_key_id = public_key_fingerprint(developer_public_key)
+        if developer_record[0].get("public_key_id") != developer_public_key_id:
+            raise ValueError("La clave pública del paquete no corresponde al desarrollador.")
 
-        # Desbloquear clave privada RSA del desarrollador para firmar el manifiesto
-        priv_path, pub_path = get_developer_key_paths(developer_id)
-        dev_private_key = load_private_key(priv_path, developer_password)
-        dev_public_key = load_public_key(pub_path)
+        with zipfile.ZipFile(io.BytesIO(package_bytes), "r") as archive:
+            wrapped_aes_key = archive.read(AES_KEY_NAME)
 
-        binary_id = str(uuid4())
-        package_file_path = PACKAGES_DIR / f"{binary_id}.vlt"
+        if manifest["metadata"]["developer_id"] != developer_id:
+            raise ValueError("El desarrollador del manifiesto no coincide con la sesión.")
 
+        expected_server_key_id = hashlib.sha256(server_public_key_der).hexdigest()
+        if manifest["encryption"].get("server_key_id") != expected_server_key_id:
+            raise ValueError("La clave AES no está encapsulada para este servidor.")
+
+        package_file_path = PACKAGES_DIR / f"{manifest['metadata']['binary_id']}.vlt"
+        package_file_path.write_bytes(package_bytes)
         package = Package(
-            binary_id=binary_id,
-            name=clean_name,
+            binary_id=str(manifest["metadata"]["binary_id"]),
+            name=str(manifest["metadata"]["name"]),
             developer_id=developer_id,
             encrypted_package_path=str(package_file_path),
+            encrypted_aes_key=wrapped_aes_key,
         )
-
-        # Cifra el binario con AES-256-GCM, envuelve la clave AES con master_key y firma con RSA-PSS
-        package.prepare_package(
-            binary_path=source_file,
-            master_key=self._master_key,
-            private_key=dev_private_key,
-            public_key=dev_public_key,
-        )
-
         record = package.to_dict()
         self.program_store.add(record)
         return record
@@ -217,17 +213,13 @@ class Server:
             )
         return catalog
 
-    def download_and_verify_program(
+    def prepare_client_package(
         self,
         client_session: ClientManager,
         program_id: str,
-        client_password: str,
-        output_dir: Optional[str | Path] = None,
-    ) -> Tuple[Path, Path, dict]:
-        """
-        Personalize a .vlt package for the client, verify signature/integrity, and decrypt
-        the binary
-        """
+        client_public_key,
+    ) -> Tuple[bytes, Dict[str, object]]:
+        """Authorize and personalize a package without accessing client private keys."""
         if not client_session.is_logged_in() or client_session.user is None:
             raise ValueError("Debe iniciar sesión como cliente para descargar programas.")
 
@@ -245,13 +237,9 @@ class Server:
                 f"No se encontró el paquete cifrado en el servidor: {base_pkg_path}"
             )
 
-        # 1. Verificar firma e integridad del paquete base en disco y consistencia con el catálogo
         base_package_bytes = base_pkg_path.read_bytes()
-        _, dev_pub_path = get_developer_key_paths(package.developer_id)
-        trusted_dev_public_key = load_public_key(dev_pub_path)
-
         if not Package.verify_package(
-            base_package_bytes, trusted_public_key=trusted_dev_public_key
+            base_package_bytes
         ):
             raise InvalidSignature(
                 "El paquete base almacenado en el servidor ha sido alterado."
@@ -264,40 +252,31 @@ class Server:
                 "La clave envuelta del paquete en disco no coincide con el registro del catálogo."
             )
 
-        # 2. El servidor desenvuelve temporalmente en RAM la clave AES usando su master_key
-        ephemeral_aes_key = decrypt_data_AES(
-            package.encrypted_aes_key, self._master_key
+        server_public_key = load_public_key(self._server_public_key_path)
+        server_public_key_der = server_public_key.public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
         )
+        with zipfile.ZipFile(io.BytesIO(base_package_bytes), "r") as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+        if manifest["encryption"].get("server_key_id") != hashlib.sha256(
+            server_public_key_der
+        ).hexdigest():
+            raise ValueError("La clave AES no está encapsulada para este servidor.")
 
-        # 3. Personaliza el paquete .vlt encapsulando la clave AES con la pública RSA del cliente
-        client_id = str(client_session.user["id"])
-        client_priv_path, client_pub_path = get_client_key_paths(client_id)
-        client_public_key = load_public_key(client_pub_path)
+        server_private_key = serialization.load_pem_private_key(
+            self._server_private_key_path.read_bytes(),
+            password=None,
+        )
+        ephemeral_aes_key = decrypt_key_rsa(
+            server_private_key,
+            package.encrypted_aes_key,
+        )
 
         personalized_vlt_bytes = Package.build_client_package(
             base_package_bytes=base_package_bytes,
             aes_key=ephemeral_aes_key,
             client_public_key=client_public_key,
         )
+        return personalized_vlt_bytes, matches[0]
 
-        # 4. Verificación y descifrado en el lado del cliente usando su privada RSA y la
-        # pública del autor
-        client_private_key = load_private_key(client_priv_path, client_password)
-        plaintext_binary, metadata = Package.extract_and_decrypt_program(
-            package_bytes=personalized_vlt_bytes,
-            client_private_key=client_private_key,
-            trusted_public_key=trusted_dev_public_key,
-        )
-
-        # 5. Guardar tanto el paquete .vlt recibido como el binario ya verificado y descifrado
-        target_dir = Path(output_dir) if output_dir else DEFAULT_DOWNLOADS_DIR
-        target_dir.mkdir(parents=True, exist_ok=True)
-
-        safe_filename = Path(package.name).name
-        vlt_output_path = target_dir / f"{Path(safe_filename).stem}_{package.binary_id[:8]}.vlt"
-        binary_output_path = target_dir / safe_filename
-
-        vlt_output_path.write_bytes(personalized_vlt_bytes)
-        binary_output_path.write_bytes(plaintext_binary)
-
-        return vlt_output_path, binary_output_path, metadata

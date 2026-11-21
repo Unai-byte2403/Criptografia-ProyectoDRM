@@ -21,6 +21,8 @@ from packages.package import (
     Package,
 )
 from tests.base import IsolatedDRMTestCase, TestDataFactory
+from users.client import Client
+from users.developer import Developer
 from utils.crypto import decrypt_data_AES, load_private_key, load_public_key
 
 
@@ -63,18 +65,24 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
         wrong_password = TestDataFactory.make_password()
 
         with self.assertRaises(ValueError):
-            self.server.publish_program(
-                dev_session=dev_session,
+            Developer.from_session(dev_session).prepare_package(
+                server=self.server,
                 program_name=spec["title"],
                 binary_path=source_path,
-                developer_password=wrong_password,
+                private_key_password=wrong_password,
             )
 
+        personalized_vlt, package_record = self.server.prepare_client_package(
+            client_session=client_session,
+            program_id=str(record["id"]),
+            client_public_key=Client.from_session(client_session).get_public_key(),
+        )
         with self.assertRaises(ValueError):
-            self.server.download_and_verify_program(
-                client_session=client_session,
-                program_id=str(record["id"]),
-                client_password=wrong_password,
+            Client.from_session(client_session).receive_package(
+                personalized_vlt_bytes=personalized_vlt,
+                private_key_password=wrong_password,
+                output_dir=self.downloads_dir,
+                suggested_name=str(package_record["name"]),
             )
 
     def test_client_cannot_decrypt_vlt_personalized_for_another_client(self) -> None:
@@ -86,10 +94,10 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
         authorized_client, auth_creds = self.provision_client()
         unauthorized_client, unauth_creds = self.provision_client()
 
-        vlt_path, _, _ = self.server.download_and_verify_program(
+        personalized_vlt, package_record = self.server.prepare_client_package(
             client_session=authorized_client,
             program_id=str(record["id"]),
-            client_password=auth_creds["password"],
+            client_public_key=Client.from_session(authorized_client).get_public_key(),
         )
 
         unauth_priv_path, _ = data_config.get_client_key_paths(
@@ -101,7 +109,7 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
 
         with self.assertRaises(ValueError):
             Package.extract_and_decrypt_program(
-                package_bytes=vlt_path.read_bytes(),
+                package_bytes=personalized_vlt,
                 client_private_key=load_private_key(
                     unauth_priv_path, unauth_creds["password"]
                 ),
@@ -115,12 +123,11 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
         dev_session, _, _, record = self.provision_published_program()
         client_session, client_creds = self.provision_client()
 
-        vlt_path, _, _ = self.server.download_and_verify_program(
+        vlt_bytes, _ = self.server.prepare_client_package(
             client_session=client_session,
             program_id=str(record["id"]),
-            client_password=client_creds["password"],
+            client_public_key=Client.from_session(client_session).get_public_key(),
         )
-        vlt_bytes = vlt_path.read_bytes()
 
         with zipfile.ZipFile(io.BytesIO(vlt_bytes), "r") as archive:
             encrypted_bin = bytearray(archive.read(PROGRAM_NAME))
@@ -160,12 +167,11 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
         dev_session, _, _, record = self.provision_published_program()
         client_session, client_creds = self.provision_client()
 
-        vlt_path, _, _ = self.server.download_and_verify_program(
+        vlt_bytes, _ = self.server.prepare_client_package(
             client_session=client_session,
             program_id=str(record["id"]),
-            client_password=client_creds["password"],
+            client_public_key=Client.from_session(client_session).get_public_key(),
         )
-        vlt_bytes = vlt_path.read_bytes()
 
         _, dev_pub_path = data_config.get_developer_key_paths(
             str(dev_session.user["id"])
@@ -218,9 +224,10 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
             name=rogue_spec["title"],
             developer_id=str(victim_dev.user["id"]),
         )
-        forged_vlt_bytes, _ = forged_package.prepare_package(
+        _, server_pub_path = data_config.get_server_key_paths()
+        forged_vlt_bytes, _ = forged_package.prepare_base_package(
             binary_path=rogue_source,
-            master_key=os.urandom(32),
+            server_public_key=load_public_key(server_pub_path),
             private_key=load_private_key(
                 attacker_priv_path, attacker_creds["password"]
             ),
@@ -252,11 +259,11 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
                 original_vlt_bytes, AES_KEY_NAME, os.urandom(32)
             )
             server_vlt_path.write_bytes(corrupted_key_vlt)
-            with self.assertRaises(ValueError):
-                self.server.download_and_verify_program(
+            with self.assertRaises(InvalidSignature):
+                self.server.prepare_client_package(
                     client_session=client_session,
                     program_id=str(record["id"]),
-                    client_password=client_creds["password"],
+                    client_public_key=Client.from_session(client_session).get_public_key(),
                 )
 
         # Vector 2: Alteración de encrypted-program.bin en el .vlt almacenado en el servidor
@@ -266,10 +273,10 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
             )
             server_vlt_path.write_bytes(corrupted_bin_vlt)
             with self.assertRaises(InvalidSignature):
-                self.server.download_and_verify_program(
+                self.server.prepare_client_package(
                     client_session=client_session,
                     program_id=str(record["id"]),
-                    client_password=client_creds["password"],
+                    client_public_key=Client.from_session(client_session).get_public_key(),
                 )
 
         # Vector 3: Clave AES envuelta manipulada consistentemente en ZIP y JSON (falla tag GCM)
@@ -290,9 +297,9 @@ class TestDRMSecurityBoundaries(IsolatedDRMTestCase):
             ).decode("utf-8")
             store.add(stored_record)
 
-            with self.assertRaises(InvalidTag):
-                self.server.download_and_verify_program(
+            with self.assertRaises(InvalidSignature):
+                self.server.prepare_client_package(
                     client_session=client_session,
                     program_id=str(record["id"]),
-                    client_password=client_creds["password"],
+                    client_public_key=Client.from_session(client_session).get_public_key(),
                 )

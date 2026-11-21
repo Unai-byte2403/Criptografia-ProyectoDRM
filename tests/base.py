@@ -21,6 +21,7 @@ import stores.binary_program_store as prog_store_module
 import stores.client_store as client_store_module
 import stores.developer_store as dev_store_module
 from server.server import Server
+from users.developer import Developer
 
 
 class TestDataFactory:
@@ -74,7 +75,6 @@ class IsolatedDRMTestCase(unittest.TestCase):
         self.keys_dir = self.sandbox_root / "data" / "keys"
         self.packages_dir = self.sandbox_root / "data" / "packages"
         self.downloads_dir = self.sandbox_root / "downloads"
-        self.master_key_path = self.keys_dir / "master.key"
 
         Server.reset_instance()
         self.addCleanup(Server.reset_instance)
@@ -82,6 +82,7 @@ class IsolatedDRMTestCase(unittest.TestCase):
         patches = (
             patch.object(data_config, "CLIENT_KEYS_DIR", self.keys_dir / "clients"),
             patch.object(data_config, "DEVELOPER_KEYS_DIR", self.keys_dir / "developers"),
+            patch.object(data_config, "SERVER_KEYS_DIR", self.keys_dir / "server"),
             patch.object(
                 client_store_module,
                 "CLIENT_STORE_FILE_PATH",
@@ -97,13 +98,7 @@ class IsolatedDRMTestCase(unittest.TestCase):
                 "BINARY_PROGRAM_STORE_FILE_PATH",
                 self.stores_dir / "binary_programs.json",
             ),
-            patch.object(
-                server_module,
-                "MASTER_KEY_FILE_PATH",
-                self.master_key_path,
-            ),
             patch.object(server_module, "PACKAGES_DIR", self.packages_dir),
-            patch.object(server_module, "DEFAULT_DOWNLOADS_DIR", self.downloads_dir),
         )
         for active_patch in patches:
             self._stack.enter_context(active_patch)
@@ -140,11 +135,12 @@ class IsolatedDRMTestCase(unittest.TestCase):
         spec = TestDataFactory.make_program_spec(extension=extension)
         source_path = self.create_source_file(spec["filename"], spec["payload"])
 
-        record = self.server.publish_program(
-            dev_session=dev_session,
+        developer = Developer.from_session(dev_session)
+        record = developer.prepare_package(
+            server=self.server,
             program_name=spec["title"],
             binary_path=source_path,
-            developer_password=dev_creds["password"],
+            private_key_password=dev_creds["password"],
         )
         return dev_session, dev_creds, spec, record
 
