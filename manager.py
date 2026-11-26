@@ -13,7 +13,6 @@ from config.data_config import get_client_key_paths, get_developer_key_paths
 from stores.client_store import ClientStore
 from stores.developer_store import DeveloperStore
 from utils.crypto import (
-    generate_and_save_developer_rsa_keys,
     generate_and_save_rsa_keys,
     hash_data,
     load_public_key,
@@ -33,7 +32,7 @@ def _register(
     name: str,
     email: str,
     password: str,
-    key_gen_func: Callable[[str, str], tuple],
+    key_path_helper: Callable[[str], tuple],
 ) -> ManagerType:
     store = store_type()
     alt_store = alt_store_type()
@@ -47,7 +46,7 @@ def _register(
     user_id = str(uuid4())
 
     # Generate asymmetric keys on disk (.pem), protecting the private key with a password
-    _, pub_path = key_gen_func(user_id, password)
+    _, pub_path = generate_and_save_rsa_keys(user_id, password, key_path_helper)
     public_key = load_public_key(pub_path)
     public_key_id = public_key_fingerprint(public_key)
 
@@ -140,7 +139,7 @@ class ClientManager:
             name,
             email,
             password,
-            generate_and_save_rsa_keys,
+            get_client_key_paths,
         )
 
     @classmethod
@@ -188,7 +187,7 @@ class DeveloperManager:
             name,
             email,
             password,
-            generate_and_save_developer_rsa_keys,
+            get_developer_key_paths,
         )
 
     @classmethod

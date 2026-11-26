@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from config.data_config import get_client_key_paths, get_developer_key_paths
+from config.data_config import get_client_key_paths
 
 # CONSTANTES
 RSA_PUBLIC_EXPONENT = 65537
@@ -91,13 +91,6 @@ def generate_and_save_rsa_keys(
     priv_path.write_bytes(pem_private)
     pub_path.write_bytes(pem_public)
     return priv_path, pub_path
-
-
-def generate_and_save_developer_rsa_keys(
-    user_id: str, password: str
-) -> Tuple[Path, Path]:
-    """Generate and save an RSA key pair for a developer."""
-    return generate_and_save_rsa_keys(user_id, password, get_developer_key_paths)
 
 
 def generate_and_save_server_keys(private_path: Path, public_path: Path) -> Tuple[Path, Path]:
