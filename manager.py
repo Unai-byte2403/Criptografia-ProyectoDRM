@@ -59,6 +59,7 @@ def _register(
     }
 
     store.add(user)
+    # No hacemos nada con los tokens, pero serían para identificar y verificar una sesion
     return manager_type(_public_user(user), token_urlsafe(32))
 
 
@@ -75,6 +76,7 @@ def _login(
 
     if not matches:
         alt_store = alt_store_type()
+        # TODO: esto podria ser malo en seguridad, ya que un atacante podria usar esto para saber si un email es de un cliente o desarrollador
         if alt_store.search(lambda item: item.get("email") == email):
             raise ValueError(
                 f"Esta cuenta está registrada como {alt_role_name}. "
@@ -87,7 +89,7 @@ def _login(
 
     return manager_type(_public_user(matches[0]), token_urlsafe(32))
 
-
+# TODO: preguntar si pasar la password está bien o habria que hasearla en cliente
 def _change_password(
     user: Optional[UserData],
     session_token: Optional[str],
@@ -117,6 +119,7 @@ def _change_password(
     store.add(updated_user)
 
 
+# Los managers del servidor no necesitan la contraseña
 def _public_user(user: UserData) -> UserData:
     public_user = deepcopy(user)
     public_user.pop("hash_password", None)
