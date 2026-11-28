@@ -66,25 +66,13 @@ def _register(
 def _login(
     manager_type: Type[ManagerType],
     store_type,
-    alt_store_type,
-    alt_role_name: str,
     email: str,
     password: str,
 ) -> ManagerType:
     store = store_type()
     matches = store.search(lambda item: item.get("email") == email)
 
-    if not matches:
-        alt_store = alt_store_type()
-        # TODO: esto podria ser malo en seguridad, ya que un atacante podria usar esto para saber si un email es de un cliente o desarrollador
-        if alt_store.search(lambda item: item.get("email") == email):
-            raise ValueError(
-                f"Esta cuenta está registrada como {alt_role_name}. "
-                "Por favor, inicie sesión desde su menú correspondiente."
-            )
-        raise ValueError("Correo electrónico o contraseña incorrectos.")
-
-    if not verify_password(password, matches[0]["hash_password"]):
+    if not matches or not verify_password(password, matches[0]["hash_password"]):
         raise ValueError("Correo electrónico o contraseña incorrectos.")
 
     return manager_type(_public_user(matches[0]), token_urlsafe(32))
@@ -150,8 +138,6 @@ class ClientManager:
         return _login(
             cls,
             ClientStore,
-            DeveloperStore,
-            "Desarrollador",
             email,
             password,
         )
@@ -198,8 +184,6 @@ class DeveloperManager:
         return _login(
             cls,
             DeveloperStore,
-            ClientStore,
-            "Cliente",
             email,
             password,
         )
