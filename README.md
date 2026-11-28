@@ -1,6 +1,6 @@
 # Distribución Segura de Software
 
-Aplicación de línea de comandos (CLI) desarrollada en Python que simula una tienda de distribución segura de ejecutables con protección **DRM (*Digital Rights Management*)**. El sistema permite a los **Desarrolladores** publicar programas cifrados y firmados digitalmente, y a los **Clientes** consultar el catálogo, verificar la autoría e integridad de los paquetes y descifrarlos localmente de forma asíncrona ($A \rightarrow S \rightarrow B$).
+Aplicación de línea de comandos (CLI) desarrollada en Python que simula una tienda de distribución segura de ejecutables. El sistema permite a los **Desarrolladores** publicar programas cifrados y firmados digitalmente, y a los **Clientes** consultar el catálogo, verificar la autoría e integridad de los paquetes y descifrarlos localmente de forma asíncrona ($A \rightarrow S \rightarrow B$).
 
 ---
 
