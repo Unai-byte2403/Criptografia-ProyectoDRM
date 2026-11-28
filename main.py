@@ -298,16 +298,16 @@ def menu_developer(server: Server) -> None:
 
 
 def main() -> None:
-    """ DRM CLI application main entry point """
+    """ CLI application main entry point """
     try:
         server = Server()
     except (ValueError, OSError) as e:
-        print(f"[ERROR CRÍTICO] No se pudo inicializar el servidor DRM: {e}")
+        print(f"[ERROR CRÍTICO] No se pudo inicializar el servidor: {e}")
         sys.exit(1)
 
     while True:
         print("\n========================================")
-        print("               DRM - CLI                ")
+        print("                  CLI                    ")
         print("========================================")
         print("1. Entrar como CLIENTE")
         print("2. Entrar como DESARROLLADOR")
@@ -320,7 +320,7 @@ def main() -> None:
         elif choice == "2":
             menu_developer(server)
         elif choice == "0":
-            print("\nSaliendo de DRM...")
+            print("\nSaliendo de la aplicación...")
             sys.exit(0)
         else:
             print("Opción no válida.")

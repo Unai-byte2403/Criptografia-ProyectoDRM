@@ -32,7 +32,7 @@ from utils.crypto import (
 )
 
 class Server:
-    """ Singleton server coordinating authentication, master key, and DRM packages """
+    """ Singleton server coordinating authentication, master key, and packages """
 
     _instance: Optional["Server"] = None
     _initialized: bool = False
