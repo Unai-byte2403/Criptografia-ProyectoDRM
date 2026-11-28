@@ -77,7 +77,7 @@ def _login(
 
     return manager_type(_public_user(matches[0]), token_urlsafe(32))
 
-# TODO: preguntar si pasar la password está bien o habria que hasearla en cliente
+
 def _change_password(
     user: Optional[UserData],
     session_token: Optional[str],

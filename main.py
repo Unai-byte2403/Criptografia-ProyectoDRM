@@ -4,10 +4,6 @@ It delegates authentication, master key initialization, package creation, and cr
 verification to the central Server singleton
 """
 
-# TODOs:
-    # TODO: ver eliminar cuentas → eliminar programas asociados, eliminar sesiones,
-    # eliminar datos del usuario
-
 import sys
 from getpass import getpass
 
